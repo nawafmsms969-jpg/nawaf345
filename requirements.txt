@@ -6,6 +6,6 @@ numpy>=1.26,<2
 opencv-python-headless>=4.9,<4.12
 requests>=2.31,<3
 beautifulsoup4>=4.12,<5
-deep-translator>=1.11,<2
 arabic-reshaper>=3,<4
 python-bidi>=0.6,<1
+

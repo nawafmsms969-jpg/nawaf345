@@ -3,6 +3,7 @@ import os
 import sqlite3
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -40,27 +41,24 @@ with connect() as db:
         );
     """)
 
-class MyMemory:
-    def __init__(self, **kwargs):
-        pass
-
-    def translate(self, text):
-        response = requests.get("https://api.mymemory.translated.net/get",
-                                params={"q":text, "langpair":"en|ar"}, timeout=30)
-        response.raise_for_status()
-        data = response.json()
-        if int(data.get("responseStatus", 0)) != 200:
-            raise ValueError("تعذرت الترجمة أو تم بلوغ حد الخدمة")
-        return data["responseData"]["translatedText"]
-
-engine.GoogleTranslator = MyMemory
-
 def cover_image(raw):
     with Image.open(io.BytesIO(raw)) as image:
         image.thumbnail((360, 480))
         out = io.BytesIO()
         image.convert("RGB").save(out, "JPEG", quality=85)
         return out.getvalue()
+
+def process_page(item):
+    link, referer = item
+    try:
+        raw, _ = engine.fetch(link, referer)
+        with Image.open(io.BytesIO(raw)) as candidate:
+            if candidate.width < 200 or candidate.height < 200:
+                return None
+            candidate.verify()
+    except (requests.RequestException, UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        return None
+    return engine.translate_page(raw)[0]
 
 @app.get("/")
 def home():
@@ -99,20 +97,13 @@ def import_chapter():
             images = []
             skipped = 0
             with processing:
-                for i, link in enumerate(urls):
-                    job["message"] = f"ترجمة الصفحة {i+1} من {len(urls)}"
-                    try:
-                        raw, _ = engine.fetch(link, referer)
-                        with Image.open(io.BytesIO(raw)) as candidate:
-                            if candidate.width < 200 or candidate.height < 200:
-                                skipped += 1
-                                continue
-                            candidate.verify()
-                    except (requests.RequestException, UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-                        skipped += 1
-                        continue
-                    result, _ = engine.translate_page(raw)
-                    images.append(result)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    for i, result in enumerate(pool.map(process_page, ((link, referer) for link in urls))):
+                        job["message"] = f"معالجة الصفحة {i+1} من {len(urls)}"
+                        if result is None:
+                            skipped += 1
+                        else:
+                            images.append(result)
             if not images:
                 raise ValueError("لم يتمكن الموقع من توفير صور صفحات صالحة.")
             cover = cover_image(images[0])

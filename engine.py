@@ -11,16 +11,22 @@ import numpy as np
 import pytesseract
 import requests
 from bs4 import BeautifulSoup
-from deep_translator import GoogleTranslator
 from flask import Flask, request, jsonify, render_template, send_file
 from PIL import Image, ImageDraw, ImageFont, features
 from bidi.algorithm import get_display
+from translation import translate_lines
 
 app = Flask(__name__, template_folder=".")
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 jobs = {}
 guard = threading.Lock()
-font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+font_path = "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
+bold_font_path = "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"
+if not Path(font_path).exists():
+    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+if not Path(bold_font_path).exists():
+    bold_font_path = font_path
+cv2.setNumThreads(1)
 has_raqm = features.check_feature("raqm")
 
 def arabic_layout(text):
@@ -73,10 +79,14 @@ def translate_page(raw):
         groups.setdefault(key, []).append(i)
     mask = np.zeros(gray.shape, np.uint8)
     regions = []
-    translator = GoogleTranslator(source="en", target="ar")
+    entries = []
     for indices in groups.values():
         text = " ".join(data["text"][i] for i in indices)
-        translated = translator.translate(text)
+        if not any(c.isalpha() for c in text):
+            continue
+        entries.append((indices, text))
+    translations = translate_lines([text for _, text in entries])
+    for (indices, text), translated in zip(entries, translations):
         if not translated:
             continue
         left, top = image.width, image.height
@@ -90,18 +100,19 @@ def translate_page(raw):
             patch = gray[y:y+h, x:x+w]
             _, ink = cv2.threshold(patch, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
             mask[y:y+h, x:x+w] = ink
-        regions.append((left, top, right, bottom, translated))
+        emphasis = text.endswith("!") or (len(text) > 3 and text.isupper())
+        regions.append((left, top, right, bottom, translated, emphasis))
     if regions:
         mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))
         rgb = cv2.inpaint(rgb, mask, 3, cv2.INPAINT_TELEA)
     result = Image.fromarray(rgb)
     draw = ImageDraw.Draw(result)
-    for l, t, r, b, text in regions:
+    for l, t, r, b, text, emphasis in regions:
         width, height = max(20, r-l), max(16, b-t)
         lines = []
         for size in range(min(32, height), 7, -1):
             layout = ImageFont.Layout.RAQM if has_raqm else ImageFont.Layout.BASIC
-            font = ImageFont.truetype(font_path, size, layout_engine=layout)
+            font = ImageFont.truetype(bold_font_path if emphasis else font_path, size, layout_engine=layout)
             lines, line = [], ""
             for word in text.split():
                 trial = (line + " " + word).strip()
