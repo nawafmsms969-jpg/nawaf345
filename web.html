@@ -91,6 +91,24 @@ button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <script>
 const $=s=>document.querySelector(s);
 let works=[], selected=null, routeVersion=0;
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function getJSON(path){
+  let last;
+  for(let attempt=0;attempt<4;attempt++){
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),25000);
+    try{
+      const r=await fetch(path,{signal:controller.signal,cache:'no-store'});
+      if(!r.ok){
+        if(![502,503,504,429].includes(r.status))throw Object.assign(Error('تعذر تحميل البيانات'),{stop:true});
+        throw Error('الخادم غير متاح مؤقتًا');
+      }
+      return await r.json();
+    }catch(e){last=e;if(e.stop)break}
+    finally{clearTimeout(timer)}
+    if(attempt<3)await pause([1000,2500,5000][attempt]);
+  }
+  throw Error('تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مجددًا.');
+}
 function view(name){for(const id of ['library','detail','reader'])$('#'+id).hidden=id!==name}
 function render(){
   const q=$('#search').value.trim().toLocaleLowerCase(), grid=$('#grid');
@@ -109,8 +127,7 @@ function render(){
   $('#works').replaceChildren(...works.map(w=>{const o=document.createElement('option');o.value=w.title;return o}));
 }
 async function load(){
-  const r=await fetch('/api/library');if(!r.ok)throw Error('تعذر تحميل المكتبة');
-  works=await r.json();render();
+  works=await getJSON('/api/library');render();
   if(works.length)$('#add').open=false;
 }
 function openWork(id){
@@ -134,8 +151,7 @@ async function readChapter(id){
   view('reader');$('#readerTitle').textContent='فتح الفصل';$('#pages').replaceChildren();
   $('#readerStatus').textContent='جارٍ تحميل الفصل…';window.scrollTo(0,0);
   try{
-    const r=await fetch('/api/chapter/'+id);if(!r.ok)throw Error('تعذر فتح الفصل');
-    const c=await r.json();if(version!==routeVersion)return;
+    const c=await getJSON('/api/chapter/'+id);if(version!==routeVersion)return;
     selected=works.find(w=>w.id===c.manga_id)||selected;
     $('#readerTitle').textContent=c.title;$('#readerStatus').textContent='';
     const pages=$('#pages');pages.replaceChildren();
@@ -179,11 +195,13 @@ $('#form').onsubmit=async e=>{
     if(!r.ok)throw Error(a.error||'تعذر بدء الترجمة');
     for(;;){
       await new Promise(resolve=>setTimeout(resolve,1500));
-      const p=await fetch('/api/job/'+a.id), j=await p.json();$('#msg').textContent=j.message||j.status;
+      const j=await getJSON('/api/job/'+a.id);$('#msg').textContent=j.message||j.status;
       if(j.status==='complete'){await load();goWork(j.manga);break}
       if(j.status!=='processing')break;
     }
-  }catch(e){$('#msg').textContent=e.message}
+  }catch(e){$('#msg').textContent=e instanceof TypeError
+    ?'تعذر الاتصال بالخادم. تحقق من المكتبة قبل إعادة إرسال الفصل حتى لا تكرره.'
+    :e.message}
   finally{$('#go').disabled=false}
 };
 window.addEventListener('hashchange',route);
