@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manga Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f3f8;color:#242638;font:16px/1.7 "Segoe UI",Tahoma,sans-serif}
+header{background:#24243a;color:white;padding:18px 6%;font-size:23px;font-weight:700}
+main{max-width:900px;margin:28px auto;padding:0 16px}.card{background:white;border:1px solid #dedfeb;border-radius:20px;padding:24px;margin-bottom:18px;box-shadow:0 5px 20px #2024370b}
+h1,h2{margin:0 0 8px}p{color:#555b72}label{display:block;margin:12px 0}
+input,button{font:inherit;border-radius:10px;padding:11px 14px}input{display:block;width:100%;border:1px solid #c9cddd;margin-top:5px}
+button{background:#6754be;color:white;border:0;cursor:pointer}button:disabled{opacity:.6}
+#pages img{display:block;width:100%;height:auto;margin:12px auto}#msg{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>Manga Studio | مترجم المانجا</header>
+<main>
+<section class="card">
+<h1>ترجمة فصل المانجا</h1>
+<p>ألصق رابط فصل متاح للاستيراد أو اختر صور الصفحات التي تملك حق استخدامها.</p>
+<form id="form">
+<label>رابط الفصل<input name="url" type="url" dir="ltr" placeholder="https://"></label>
+<label>صور الصفحات<input name="files" type="file" accept="image/*" multiple></label>
+<button id="go">ترجم الفصل</button>
+</form>
+<p id="msg" role="status"></p>
+<p>تُرسل النصوص المكتشفة إلى خدمة Google للترجمة. رتّب أسماء الصور رقمياً قبل رفعها.</p>
+</section>
+<section class="card" id="reader" hidden><h2>الفصل المترجم</h2><div id="pages"></div></section>
+</main>
+<script>
+const form=document.querySelector('#form'),msg=document.querySelector('#msg'),go=document.querySelector('#go');
+form.onsubmit=async e=>{
+ e.preventDefault();go.disabled=true;msg.textContent='جارٍ بدء المعالجة…';
+ try{
+  const res=await fetch('/api/import',{method:'POST',body:new FormData(form)});
+  const job=await res.json();if(!res.ok)throw Error(job.error||'تعذر بدء المعالجة');
+  for(;;){
+   await new Promise(r=>setTimeout(r,2000));
+   const state=await(await fetch('/api/job/'+job.id)).json();msg.textContent=state.message||state.status;
+   if(state.status==='failed'||state.status==='missing')break;
+   if(state.status==='complete'){
+    const pages=document.querySelector('#pages');pages.replaceChildren();
+    for(let i=0;i<state.count;i++){const img=new Image();img.loading='lazy';img.src='/api/page/'+job.id+'/'+i;pages.append(img)}
+    document.querySelector('#reader').hidden=false;break;
+   }
+  }
+ }catch(e){msg.textContent=e.message}finally{go.disabled=false}
+};
+</script>
+</body>
+</html>
