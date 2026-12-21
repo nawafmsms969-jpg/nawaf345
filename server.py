@@ -115,7 +115,8 @@ def restore_chapter():
             first = archive.read(names[0])
             cover = cover_image(first)
             with connect() as db:
-                if db.execute("SELECT 1 FROM chapters WHERE id=?", (chapter_id,)).fetchone():
+                exists = db.execute("SELECT 1 FROM chapters WHERE id=?", (chapter_id,)).fetchone()
+                if exists and not meta.get("partial"):
                     return jsonify(message="الفصل موجود بالفعل")
                 key = " ".join(work.split()).casefold()
                 existing = db.execute("SELECT id FROM manga WHERE title_key=?", (key,)).fetchone()
@@ -123,12 +124,13 @@ def restore_chapter():
                     manga_id = existing["id"]
                 else:
                     db.execute("INSERT INTO manga VALUES (?,?,?,?)", (manga_id,work,key,cover))
-                db.execute("INSERT INTO chapters (id,manga_id,title) VALUES (?,?,?)", (chapter_id,manga_id,title))
-                for index, name in enumerate(names):
+                if not exists:
+                    db.execute("INSERT INTO chapters (id,manga_id,title) VALUES (?,?,?)", (chapter_id,manga_id,title))
+                for name in names:
                     image = archive.read(name)
                     with Image.open(io.BytesIO(image)) as candidate:
                         candidate.verify()
-                    db.execute("INSERT INTO pages VALUES (?,?,?)", (chapter_id,index,image))
+                    db.execute("INSERT OR IGNORE INTO pages VALUES (?,?,?)", (chapter_id,int(name[:-4]),image))
         return jsonify(message="تمت استعادة الفصل")
     except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, json.JSONDecodeError):
         return jsonify(error="ملف النسخة الاحتياطية غير صالح"), 400
