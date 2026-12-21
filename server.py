@@ -1,8 +1,10 @@
 import io
+import json
 import os
 import sqlite3
 import threading
 import uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from flask import Flask, request, jsonify, send_file
 import engine
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 180 * 1024 * 1024
 lock = threading.Lock()
 processing = threading.Lock()
 jobs = {}
@@ -76,6 +79,59 @@ def library():
             result.append({"id":work["id"], "title":work["title"],
                            "chapters":[dict(c) for c in chapters]})
     return jsonify(result)
+
+@app.get("/api/backup/<ident>")
+def backup_chapter(ident):
+    with connect() as db:
+        chapter = db.execute("""
+            SELECT c.id,c.title,m.id AS manga_id,m.title AS manga_title
+            FROM chapters c JOIN manga m ON m.id=c.manga_id WHERE c.id=?
+        """, (ident,)).fetchone()
+        if not chapter:
+            return "Not found", 404
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
+            archive.writestr("chapter.json", json.dumps(dict(chapter), ensure_ascii=False))
+            for row in db.execute("SELECT number,image FROM pages WHERE chapter_id=? ORDER BY number", (ident,)):
+                archive.writestr(f"{row['number']}.png", row["image"])
+    out.seek(0)
+    return send_file(out, mimetype="application/zip", as_attachment=True, download_name=ident+".zip")
+
+@app.post("/api/restore")
+def restore_chapter():
+    upload = request.files.get("backup")
+    if not upload:
+        return jsonify(error="اختر نسخة فصل احتياطية"), 400
+    try:
+        with zipfile.ZipFile(upload.stream) as archive:
+            meta = json.loads(archive.read("chapter.json"))
+            chapter_id = uuid.UUID(meta["id"]).hex
+            manga_id = uuid.UUID(meta["manga_id"]).hex
+            title, work = str(meta["title"]).strip(), str(meta["manga_title"]).strip()
+            names = sorted((n for n in archive.namelist() if n.endswith(".png") and n[:-4].isdigit()),
+                           key=lambda n: int(n[:-4]))
+            if not title or not work or not names:
+                raise ValueError()
+            first = archive.read(names[0])
+            cover = cover_image(first)
+            with connect() as db:
+                if db.execute("SELECT 1 FROM chapters WHERE id=?", (chapter_id,)).fetchone():
+                    return jsonify(message="الفصل موجود بالفعل")
+                key = " ".join(work.split()).casefold()
+                existing = db.execute("SELECT id FROM manga WHERE title_key=?", (key,)).fetchone()
+                if existing:
+                    manga_id = existing["id"]
+                else:
+                    db.execute("INSERT INTO manga VALUES (?,?,?,?)", (manga_id,work,key,cover))
+                db.execute("INSERT INTO chapters (id,manga_id,title) VALUES (?,?,?)", (chapter_id,manga_id,title))
+                for index, name in enumerate(names):
+                    image = archive.read(name)
+                    with Image.open(io.BytesIO(image)) as candidate:
+                        candidate.verify()
+                    db.execute("INSERT INTO pages VALUES (?,?,?)", (chapter_id,index,image))
+        return jsonify(message="تمت استعادة الفصل")
+    except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, json.JSONDecodeError):
+        return jsonify(error="ملف النسخة الاحتياطية غير صالح"), 400
 
 @app.post("/api/import")
 def import_chapter():

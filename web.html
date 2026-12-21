@@ -38,8 +38,16 @@ form{margin-top:15px}#msg{margin-top:10px;color:var(--muted);overflow-wrap:anywh
 .empty{color:var(--muted);padding:24px 0;text-align:center}
 .detailhead{display:flex;align-items:center;gap:18px;margin:18px 0}
 .detailhead img{width:86px;aspect-ratio:3/4;object-fit:cover;border-radius:10px}
-.chapter{display:flex;justify-content:space-between;align-items:center;width:100%;background:transparent;color:var(--text);border-bottom:1px solid var(--line);border-radius:0;text-align:right;padding:14px 4px}
-#pages img{display:block;width:100%;height:auto;margin:8px auto}
+.chapter{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:56px;background:transparent;color:var(--text);border-bottom:1px solid var(--line);border-radius:0;text-align:right;padding:12px 10px;text-decoration:none;touch-action:manipulation}
+button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.chapter:active,.work:active{background:#36394a}
+.readerbar{position:sticky;top:0;z-index:2;background:var(--panel);padding:10px 0;border-bottom:1px solid var(--line)}
+#pages img{display:block;max-width:100%;width:auto;height:auto;margin:8px auto}
+.pagewait{color:var(--muted);text-align:center;padding:18px}
+.chapteritem{display:flex;align-items:center;gap:8px}
+.chapteritem .chapter{flex:1}
+.save{color:var(--accent);padding:10px;font-size:14px}
+.restore{margin-top:12px}
 [hidden]{display:none!important}
 @media(max-width:600px){.bar,main{padding-left:14px;padding-right:14px}main{padding-top:20px}.panel{padding:16px}.fields{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.search{max-width:none}}
 </style>
@@ -60,6 +68,11 @@ form{margin-top:15px}#msg{margin-top:10px;color:var(--muted);overflow-wrap:anywh
 <p id="msg" role="status" aria-live="polite"></p>
 </form>
 </details>
+<details class="panel restore">
+<summary>استعادة نسخة فصل احتياطية</summary>
+<form id="restoreForm"><label>ملف النسخة<input id="backup" type="file" accept=".zip,application/zip" required></label>
+<button>استعادة الفصل</button><p id="restoreMsg" role="status"></p></form>
+</details>
 <section class="panel" id="library">
 <div class="row"><h2>أعمال المانجا</h2><input class="search" id="search" placeholder="ابحث باسم المانجا" aria-label="ابحث باسم المانجا"></div>
 <div id="grid" class="grid"></div><p id="empty" class="empty" hidden>لا توجد أعمال لعرضها بعد.</p>
@@ -71,13 +84,13 @@ form{margin-top:15px}#msg{margin-top:10px;color:var(--muted);overflow-wrap:anywh
 <button class="secondary" id="addTo">إضافة فصل لهذا العمل</button>
 </section>
 <section class="panel" id="reader" hidden>
-<button class="secondary" id="closeReader">العودة للفصول</button>
-<h2 id="readerTitle"></h2><div id="pages"></div>
+<div class="readerbar row"><button class="secondary" id="closeReader">العودة للفصول</button><h2 id="readerTitle"></h2></div>
+<p id="readerStatus" class="pagewait" role="status"></p><div id="pages"></div>
 </section>
 </main>
 <script>
 const $=s=>document.querySelector(s);
-let works=[], selected=null;
+let works=[], selected=null, routeVersion=0;
 function view(name){for(const id of ['library','detail','reader'])$('#'+id).hidden=id!==name}
 function render(){
   const q=$('#search').value.trim().toLocaleLowerCase(), grid=$('#grid');
@@ -91,7 +104,7 @@ function render(){
     const body=document.createElement('span');body.className='cardbody';
     const title=document.createElement('strong');title.textContent=w.title;
     const count=document.createElement('span');count.className='muted';count.textContent=w.chapters.length+' فصل';
-    body.append(title,count);card.append(img,body);card.onclick=()=>openWork(w.id);grid.append(card);
+    body.append(title,count);card.append(img,body);card.onclick=()=>goWork(w.id);grid.append(card);
   }
   $('#works').replaceChildren(...works.map(w=>{const o=document.createElement('option');o.value=w.title;return o}));
 }
@@ -105,25 +118,59 @@ function openWork(id){
   $('#detailCover').src='/cover/'+id;$('#detailTitle').textContent=selected.title;
   $('#count').textContent=selected.chapters.length+' فصل';const list=$('#chapters');list.replaceChildren();
   for(const c of selected.chapters){
-    const b=document.createElement('button');b.className='chapter';
+    const b=document.createElement('a');b.className='chapter';b.href='#chapter/'+c.id;
     const t=document.createElement('span');t.textContent=c.title;
     const s=document.createElement('span');s.className='badge';s.textContent='مكتمل';
-    b.append(t,s);b.onclick=()=>readChapter(c.id);list.append(b);
+    b.append(t,s);
+    const item=document.createElement('div');item.className='chapteritem';
+    const save=document.createElement('a');save.className='save';save.href='/api/backup/'+c.id;
+    save.textContent='نسخة';save.setAttribute('aria-label','تنزيل نسخة '+c.title);
+    item.append(b,save);list.append(item);
   }
   view('detail');$('#detail').scrollIntoView({behavior:'smooth'});
 }
 async function readChapter(id){
+  const version=++routeVersion;
+  view('reader');$('#readerTitle').textContent='فتح الفصل';$('#pages').replaceChildren();
+  $('#readerStatus').textContent='جارٍ تحميل الفصل…';window.scrollTo(0,0);
   try{
     const r=await fetch('/api/chapter/'+id);if(!r.ok)throw Error('تعذر فتح الفصل');
-    const c=await r.json();$('#readerTitle').textContent=c.title;const pages=$('#pages');pages.replaceChildren();
-    for(let i=0;i<c.count;i++){const im=new Image();im.loading='lazy';im.alt='صفحة '+(i+1);im.src='/page/'+id+'/'+i;pages.append(im)}
-    view('reader');$('#reader').scrollIntoView();
-  }catch(e){alert(e.message)}
+    const c=await r.json();if(version!==routeVersion)return;
+    selected=works.find(w=>w.id===c.manga_id)||selected;
+    $('#readerTitle').textContent=c.title;$('#readerStatus').textContent='';
+    const pages=$('#pages');pages.replaceChildren();
+    for(let i=0;i<c.count;i++){
+      const box=document.createElement('div'), im=new Image();
+      im.loading=i<2?'eager':'lazy';im.decoding='async';im.alt='صفحة '+(i+1);
+      im.onerror=()=>{box.replaceChildren();const retry=document.createElement('button');
+        retry.className='secondary';retry.textContent='إعادة تحميل الصفحة '+(i+1);
+        retry.onclick=()=>{box.replaceChildren(im);im.src='/page/'+id+'/'+i+'?retry='+Date.now()};box.append(retry)};
+      im.src='/page/'+id+'/'+i;box.append(im);pages.append(box)
+    }
+  }catch(e){if(version===routeVersion){$('#readerStatus').textContent=e.message;
+    const retry=document.createElement('button');retry.className='secondary';retry.textContent='إعادة المحاولة';
+    retry.onclick=()=>readChapter(id);$('#pages').append(retry)}}
 }
-$('#back').onclick=()=>view('library');
-$('#closeReader').onclick=()=>selected?openWork(selected.id):view('library');
+function route(){
+  ++routeVersion;
+  const [kind,id]=location.hash.slice(1).split('/');
+  if(kind==='chapter'&&id){readChapter(id);return}
+  if(kind==='work'&&id){openWork(id);return}
+  view('library');
+}
+function goWork(id){location.hash='work/'+id}
+$('#back').onclick=()=>{location.hash=''};
+$('#closeReader').onclick=()=>{location.hash=selected?'work/'+selected.id:''};
 $('#addTo').onclick=()=>{$('#manga').value=selected.title;$('#add').open=true;$('#add').scrollIntoView({behavior:'smooth'});$('#title').focus()};
 $('#search').oninput=render;
+$('#restoreForm').onsubmit=async e=>{
+  e.preventDefault();const msg=$('#restoreMsg'), data=new FormData();
+  data.append('backup',$('#backup').files[0]);msg.textContent='جارٍ استعادة الفصل…';
+  try{const r=await fetch('/api/restore',{method:'POST',body:data}), j=await r.json();
+    if(!r.ok)throw Error(j.error||'تعذرت الاستعادة');
+    msg.textContent=j.message;await load();$('#restoreForm').reset();
+  }catch(e){msg.textContent='تعذرت الاستعادة. حاول مجددًا.'}
+};
 $('#form').onsubmit=async e=>{
   e.preventDefault();$('#go').disabled=true;$('#msg').textContent='جارٍ بدء الترجمة';
   try{
@@ -133,13 +180,19 @@ $('#form').onsubmit=async e=>{
     for(;;){
       await new Promise(resolve=>setTimeout(resolve,1500));
       const p=await fetch('/api/job/'+a.id), j=await p.json();$('#msg').textContent=j.message||j.status;
-      if(j.status==='complete'){await load();openWork(j.manga);break}
+      if(j.status==='complete'){await load();goWork(j.manga);break}
       if(j.status!=='processing')break;
     }
   }catch(e){$('#msg').textContent=e.message}
   finally{$('#go').disabled=false}
 };
-load().catch(e=>{$('#empty').hidden=false;$('#empty').textContent=e.message});
+window.addEventListener('hashchange',route);
+async function start(){
+  try{await load();route()}
+  catch(e){const empty=$('#empty');empty.hidden=false;empty.textContent='تعذر الاتصال بالمكتبة. ';
+    const retry=document.createElement('button');retry.textContent='إعادة المحاولة';retry.onclick=start;empty.append(retry)}
+}
+start();
 </script>
 </body>
 </html>

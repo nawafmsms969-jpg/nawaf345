@@ -12,7 +12,7 @@ import pytesseract
 import requests
 from bs4 import BeautifulSoup
 from flask import Flask, request, jsonify, render_template, send_file
-from PIL import Image, ImageDraw, ImageFont, features
+from PIL import Image, ImageDraw, ImageFont, ImageOps, features
 from bidi.algorithm import get_display
 from translation import translate_lines
 
@@ -64,16 +64,39 @@ def links(url):
             found.append(link)
     return found[:60], final
 
+def recognize(image):
+    # Small lettering benefits from a larger OCR input. Coordinates are
+    # converted back to the original page before lettering.
+    scale = min(2.0, max(1.0, 1600 / image.width),
+                (18000000 / (image.width * image.height)) ** 0.5)
+    sample = ImageOps.autocontrast(image.convert("L"))
+    if scale > 1:
+        sample = sample.resize((round(image.width*scale), round(image.height*scale)), Image.Resampling.LANCZOS)
+    def scan(mode):
+        return pytesseract.image_to_data(sample, lang="eng", config=f"--psm {mode}",
+                                         output_type=pytesseract.Output.DICT)
+    def score(data):
+        return sum(len(word.strip()) for word, conf in zip(data["text"], data["conf"])
+                   if float(conf) >= 25 and any(c.isalpha() for c in word))
+    data = scan(3)
+    if score(data) < 20:
+        alternate = scan(11)
+        if score(alternate) > score(data):
+            data = alternate
+    for field in ("left", "top", "width", "height"):
+        data[field] = [round(value / scale) for value in data[field]]
+    return data
+
 def translate_page(raw):
     image = Image.open(io.BytesIO(raw)).convert("RGB")
     if image.width * image.height > 18000000:
         raise ValueError("أبعاد الصورة كبيرة جداً")
     rgb = np.array(image)
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    data = pytesseract.image_to_data(image, lang="eng", output_type=pytesseract.Output.DICT)
+    data = recognize(image)
     groups = {}
     for i, word in enumerate(data["text"]):
-        if not word.strip() or float(data["conf"][i]) < 30:
+        if not word.strip() or float(data["conf"][i]) < 25:
             continue
         key = (data["block_num"][i], data["par_num"][i])
         groups.setdefault(key, []).append(i)
@@ -106,9 +129,16 @@ def translate_page(raw):
         mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))
         rgb = cv2.inpaint(rgb, mask, 3, cv2.INPAINT_TELEA)
     result = Image.fromarray(rgb)
+    # Keep full source resolution and letter small pages at a larger size.
+    output_scale = min(1.5, max(1.0, 1200 / image.width),
+                       (18000000 / (image.width * image.height)) ** 0.5)
+    if output_scale > 1:
+        result = result.resize((round(image.width*output_scale), round(image.height*output_scale)),
+                               Image.Resampling.LANCZOS)
     draw = ImageDraw.Draw(result)
     for l, t, r, b, text, emphasis in regions:
-        width, height = max(20, r-l), max(16, b-t)
+        l, t, r, b = [round(v*output_scale) for v in (l, t, r, b)]
+        width, height = max(20, round((r-l)*1.12)), max(16, round((b-t)*1.18))
         lines = []
         for size in range(min(32, height), 7, -1):
             layout = ImageFont.Layout.RAQM if has_raqm else ImageFont.Layout.BASIC
