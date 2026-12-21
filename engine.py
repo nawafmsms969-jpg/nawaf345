@@ -13,7 +13,7 @@ import requests
 from bs4 import BeautifulSoup
 from deep_translator import GoogleTranslator
 from flask import Flask, request, jsonify, render_template, send_file
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 from bidi.algorithm import get_display
 
 app = Flask(__name__, template_folder=".")
@@ -21,6 +21,14 @@ app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 jobs = {}
 guard = threading.Lock()
 font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+has_raqm = features.check_feature("raqm")
+
+def arabic_layout(text):
+    # RAQM handles shaping and bidirectional ordering itself.
+    if has_raqm:
+        return text, {"direction": "rtl", "language": "ar"}
+    # BASIC expects already shaped, visually ordered glyphs.
+    return get_display(arabic_reshaper.reshape(text)), {}
 
 def fetch(url, referer=None):
     if urlparse(url).scheme not in ("http", "https"):
@@ -92,12 +100,13 @@ def translate_page(raw):
         width, height = max(20, r-l), max(16, b-t)
         lines = []
         for size in range(min(32, height), 7, -1):
-            font = ImageFont.truetype(font_path, size)
+            layout = ImageFont.Layout.RAQM if has_raqm else ImageFont.Layout.BASIC
+            font = ImageFont.truetype(font_path, size, layout_engine=layout)
             lines, line = [], ""
             for word in text.split():
                 trial = (line + " " + word).strip()
-                shaped = get_display(arabic_reshaper.reshape(trial))
-                if line and draw.textlength(shaped, font=font) > width:
+                shaped, options = arabic_layout(trial)
+                if line and draw.textlength(shaped, font=font, **options) > width:
                     lines.append(line)
                     line = word
                 else:
@@ -108,8 +117,8 @@ def translate_page(raw):
                 break
         y = (t+b-len(lines)*size*1.2)/2
         for line in lines:
-            shaped = get_display(arabic_reshaper.reshape(line))
-            draw.text(((l+r)/2, y), shaped, font=font, fill="black", anchor="mt")
+            shaped, options = arabic_layout(line)
+            draw.text(((l+r)/2, y), shaped, font=font, fill="black", anchor="mt", **options)
             y += size*1.2
     out = io.BytesIO()
     result.save(out, format="PNG")
