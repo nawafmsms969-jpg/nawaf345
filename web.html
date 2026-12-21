@@ -1,16 +1,145 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manga Studio</title>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manga Studio | مكتبتي</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f2f4f9;color:#202437;font:16px/1.7 "Segoe UI",Tahoma,sans-serif}header{background:#1e2233;color:white;padding:20px 6%;font-size:23px;font-weight:700}main{max-width:960px;margin:28px auto;padding:0 16px}.card{background:white;border:1px solid #dfe2ed;border-radius:18px;padding:24px;margin-bottom:18px;box-shadow:0 5px 18px #2024370a}h1,h2{margin:0 0 10px}p{color:#50576f}input,select,button{font:inherit;border-radius:9px;padding:10px 14px}input,select{border:1px solid #c9cddd;background:white;color:#202437}input{width:100%;margin:5px 0 13px}button{background:#6754be;color:white;border:0;cursor:pointer}button:disabled{opacity:.6}#pages img{display:block;width:100%;height:auto;margin:10px auto}#msg{white-space:pre-wrap}label{display:block}#reader[hidden]{display:none}
-</style></head><body><header>Manga Studio | مترجم المانجا</header><main>
-<section class="card"><h1>ترجمة فصل جديد</h1><p>ألصق رابط صفحة الفصل الإنجليزية. ستظهر الصفحات المترجمة في المكتبة.</p>
-<form id="form"><label>رابط الفصل<input id="url" type="url" dir="ltr" required placeholder="https://"></label><label>اسم الفصل<input id="title" placeholder="الفصل 1"></label><button id="go">ترجم الفصل</button></form><p id="msg" role="status"></p></section>
-<section class="card"><h2>مكتبة الفصول</h2><select id="lib"><option>لا توجد فصول</option></select></section>
-<section class="card" id="reader" hidden><h2 id="heading"></h2><div id="pages"></div></section></main>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#101117;--panel:#1a1c25;--line:#30333f;--muted:#a4a8ba;--text:#f2f2f7;--accent:#a99aff;--green:#69d8a4}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 "Segoe UI",Tahoma,Arial,sans-serif}
+header{border-bottom:1px solid var(--line);background:#161720}
+.bar,main{max-width:1100px;margin:auto;padding:0 22px}
+.bar{min-height:72px;display:flex;align-items:center;gap:12px}
+.brand{font-weight:750;font-size:21px;letter-spacing:.2px}
+.mark{display:grid;place-items:center;width:39px;height:39px;background:#7560d8;border-radius:12px;font-size:22px}
+main{padding-top:30px;padding-bottom:60px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,5vw,39px);line-height:1.35}h2{font-size:23px}
+.muted{color:var(--muted)}.intro{margin-bottom:24px}.intro p{margin-top:5px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;margin-bottom:20px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+button,input{font:inherit;border-radius:10px}
+button{cursor:pointer;border:0;background:#7661d8;color:white;padding:10px 17px;font-weight:650}
+button:hover{filter:brightness(1.13)}button:disabled{opacity:.55;cursor:wait}
+.secondary{background:#292c39;color:var(--text);border:1px solid var(--line)}
+input{width:100%;padding:11px 13px;background:#12141d;border:1px solid #3b3e4d;color:var(--text)}
+label{display:block;color:var(--muted);font-size:14px}
+label input{display:block;margin:5px 0 12px;font-size:16px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.full{grid-column:1/-1}
+details summary{cursor:pointer;font-size:19px;font-weight:700}
+form{margin-top:15px}#msg{margin-top:10px;color:var(--muted);overflow-wrap:anywhere}
+.search{max-width:260px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:15px;margin-top:18px}
+.work{padding:0;text-align:right;overflow:hidden;background:#22242f;border:1px solid var(--line);border-radius:14px;min-width:0}
+.cover{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:#303044}
+.cardbody{display:block;padding:11px 12px}.cardbody strong{display:block;overflow-wrap:anywhere}
+.badge{display:inline-block;font-size:12px;color:var(--green);background:#17372c;border-radius:20px;padding:2px 9px}
+.empty{color:var(--muted);padding:24px 0;text-align:center}
+.detailhead{display:flex;align-items:center;gap:18px;margin:18px 0}
+.detailhead img{width:86px;aspect-ratio:3/4;object-fit:cover;border-radius:10px}
+.chapter{display:flex;justify-content:space-between;align-items:center;width:100%;background:transparent;color:var(--text);border-bottom:1px solid var(--line);border-radius:0;text-align:right;padding:14px 4px}
+#pages img{display:block;width:100%;height:auto;margin:8px auto}
+[hidden]{display:none!important}
+@media(max-width:600px){.bar,main{padding-left:14px;padding-right:14px}main{padding-top:20px}.panel{padding:16px}.fields{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.search{max-width:none}}
+</style>
+</head>
+<body>
+<header><div class="bar"><span class="mark" aria-hidden="true">▤</span><span class="brand">Manga Studio</span><span class="muted">مكتبة المانجا</span></div></header>
+<main>
+<div class="intro"><h1>مكتبتي</h1><p class="muted">نظّم أعمالك المترجمة واقرأ فصولها من أي جهاز.</p></div>
+<details class="panel" id="add" open>
+<summary>إضافة فصل مترجم</summary>
+<form id="form">
+<div class="fields">
+<label>اسم المانجا<input id="manga" list="works" required placeholder="اسم العمل"><datalist id="works"></datalist></label>
+<label>اسم الفصل<input id="title" required placeholder="الفصل 1"></label>
+<label class="full">رابط الفصل<input id="url" type="url" dir="ltr" required placeholder="https://"></label>
+</div>
+<button id="go">ترجم الفصل</button>
+<p id="msg" role="status" aria-live="polite"></p>
+</form>
+</details>
+<section class="panel" id="library">
+<div class="row"><h2>أعمال المانجا</h2><input class="search" id="search" placeholder="ابحث باسم المانجا" aria-label="ابحث باسم المانجا"></div>
+<div id="grid" class="grid"></div><p id="empty" class="empty" hidden>لا توجد أعمال لعرضها بعد.</p>
+</section>
+<section class="panel" id="detail" hidden>
+<button class="secondary" id="back">العودة للمكتبة</button>
+<div class="detailhead"><img id="detailCover" alt=""><div><h2 id="detailTitle"></h2><p id="count" class="muted"></p></div></div>
+<h3>الفصول</h3><div id="chapters"></div>
+<button class="secondary" id="addTo">إضافة فصل لهذا العمل</button>
+</section>
+<section class="panel" id="reader" hidden>
+<button class="secondary" id="closeReader">العودة للفصول</button>
+<h2 id="readerTitle"></h2><div id="pages"></div>
+</section>
+</main>
 <script>
-let chapters=[];const $=s=>document.querySelector(s);
-async function library(id){chapters=await(await fetch('/api/library')).json();let sel=$('#lib');sel.replaceChildren();if(!chapters.length){sel.add(new Option('لا توجد فصول',''));$('#reader').hidden=true;return}for(let c of chapters)sel.add(new Option(c.title,c.id));if(id)sel.value=id;show()}
-function show(){let c=chapters.find(c=>c.id===$('#lib').value);if(!c)return;$('#reader').hidden=false;$('#heading').textContent=c.title;$('#pages').replaceChildren();for(let n of c.pages){let im=new Image();im.loading='lazy';im.src='/page/'+c.id+'/'+n;$('#pages').append(im)}}
-$('#lib').onchange=show;
-$('#form').onsubmit=async e=>{e.preventDefault();$('#go').disabled=true;try{let q=new URLSearchParams({url:$('#url').value,title:$('#title').value});let a=await(await fetch('/api/import?'+q,{method:'POST'})).json();for(;;){await new Promise(r=>setTimeout(r,1500));let j=await(await fetch('/api/job/'+a.id)).json();$('#msg').textContent=j.message||j.status;if(j.status==='complete'){await library(j.chapter);break}if(j.status==='failed'||j.status==='unknown')break}}catch(e){$('#msg').textContent='تعذر الاتصال بالتطبيق: '+e.message}finally{$('#go').disabled=false}};
-library();
-</script></body></html>
+const $=s=>document.querySelector(s);
+let works=[], selected=null;
+function view(name){for(const id of ['library','detail','reader'])$('#'+id).hidden=id!==name}
+function render(){
+  const q=$('#search').value.trim().toLocaleLowerCase(), grid=$('#grid');
+  grid.replaceChildren();
+  const filtered=works.filter(w=>w.title.toLocaleLowerCase().includes(q));
+  $('#empty').hidden=filtered.length>0;
+  $('#empty').textContent=q?'لا توجد نتائج مطابقة.':'لا توجد أعمال بعد. أضف أول فصل من النموذج أعلاه.';
+  for(const w of filtered){
+    const card=document.createElement('button');card.className='work';
+    const img=document.createElement('img');img.className='cover';img.src='/cover/'+w.id;img.alt='غلاف '+w.title;img.loading='lazy';
+    const body=document.createElement('span');body.className='cardbody';
+    const title=document.createElement('strong');title.textContent=w.title;
+    const count=document.createElement('span');count.className='muted';count.textContent=w.chapters.length+' فصل';
+    body.append(title,count);card.append(img,body);card.onclick=()=>openWork(w.id);grid.append(card);
+  }
+  $('#works').replaceChildren(...works.map(w=>{const o=document.createElement('option');o.value=w.title;return o}));
+}
+async function load(){
+  const r=await fetch('/api/library');if(!r.ok)throw Error('تعذر تحميل المكتبة');
+  works=await r.json();render();
+  if(works.length)$('#add').open=false;
+}
+function openWork(id){
+  selected=works.find(w=>w.id===id);if(!selected)return;
+  $('#detailCover').src='/cover/'+id;$('#detailTitle').textContent=selected.title;
+  $('#count').textContent=selected.chapters.length+' فصل';const list=$('#chapters');list.replaceChildren();
+  for(const c of selected.chapters){
+    const b=document.createElement('button');b.className='chapter';
+    const t=document.createElement('span');t.textContent=c.title;
+    const s=document.createElement('span');s.className='badge';s.textContent='مكتمل';
+    b.append(t,s);b.onclick=()=>readChapter(c.id);list.append(b);
+  }
+  view('detail');$('#detail').scrollIntoView({behavior:'smooth'});
+}
+async function readChapter(id){
+  try{
+    const r=await fetch('/api/chapter/'+id);if(!r.ok)throw Error('تعذر فتح الفصل');
+    const c=await r.json();$('#readerTitle').textContent=c.title;const pages=$('#pages');pages.replaceChildren();
+    for(let i=0;i<c.count;i++){const im=new Image();im.loading='lazy';im.alt='صفحة '+(i+1);im.src='/page/'+id+'/'+i;pages.append(im)}
+    view('reader');$('#reader').scrollIntoView();
+  }catch(e){alert(e.message)}
+}
+$('#back').onclick=()=>view('library');
+$('#closeReader').onclick=()=>selected?openWork(selected.id):view('library');
+$('#addTo').onclick=()=>{$('#manga').value=selected.title;$('#add').open=true;$('#add').scrollIntoView({behavior:'smooth'});$('#title').focus()};
+$('#search').oninput=render;
+$('#form').onsubmit=async e=>{
+  e.preventDefault();$('#go').disabled=true;$('#msg').textContent='جارٍ بدء الترجمة';
+  try{
+    const q=new URLSearchParams({url:$('#url').value,title:$('#title').value,manga:$('#manga').value});
+    const r=await fetch('/api/import?'+q,{method:'POST'}), a=await r.json();
+    if(!r.ok)throw Error(a.error||'تعذر بدء الترجمة');
+    for(;;){
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      const p=await fetch('/api/job/'+a.id), j=await p.json();$('#msg').textContent=j.message||j.status;
+      if(j.status==='complete'){await load();openWork(j.manga);break}
+      if(j.status!=='processing')break;
+    }
+  }catch(e){$('#msg').textContent=e.message}
+  finally{$('#go').disabled=false}
+};
+load().catch(e=>{$('#empty').hidden=false;$('#empty').textContent=e.message});
+</script>
+</body>
+</html>
