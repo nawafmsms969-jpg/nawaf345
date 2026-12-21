@@ -1,44 +1,63 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#24243a">
-<title>Manga Studio</title>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manga Studio</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f2f3f8;color:#242638;font:16px/1.7 "Segoe UI",Tahoma,sans-serif}
-header{background:#24243a;color:white;padding:18px 5%;font-size:23px;font-weight:700}
-main{max-width:900px;margin:20px auto;padding:0 14px}.card{background:white;border:1px solid #dedfeb;border-radius:20px;padding:20px;margin-bottom:16px;box-shadow:0 5px 20px #2024370b}
-h1,h2{margin:0 0 8px}p{color:#555b72}label{display:block;margin:12px 0}
-input,button{font:inherit;border-radius:10px;padding:11px 14px}input{display:block;width:100%;border:1px solid #c9cddd;margin-top:5px}
-button{background:#6754be;color:white;border:0;cursor:pointer;margin:4px 0}button:disabled{opacity:.6}
-canvas{display:block;width:100%;height:auto;margin:12px auto}#msg{white-space:pre-wrap;overflow-wrap:anywhere}
-a{color:#5943b1}.small{font-size:14px}#reader[hidden]{display:none}
-</style>
-</head>
-<body>
-<header>Manga Studio | مترجم المانجا</header>
-<main>
-<section class="card">
-<h1>ترجمة فصل المانجا</h1>
-<p>اختر صور الصفحات من جوالك بترتيب أسمائها، ثم اضغط ترجمة.</p>
-<label>صور الفصل<input id="files" type="file" accept="image/*" multiple></label>
-<button id="go">ترجم الصور</button>
-<p id="msg" role="status"></p>
-<p class="small">يُنزل نموذج قراءة الإنجليزية عند الاستخدام الأول. تُرسل النصوص المكتشفة إلى خدمة MyMemory للترجمة. قد تفرض الخدمة حدوداً للاستخدام.</p>
-</section>
-<section class="card">
-<h2>فتح موقع الفصل</h2>
-<p class="small">يمكنك فتح الفصل في موقعه ثم اختيار صور تملك حق استخدامها من جهازك.</p>
-<label>رابط الفصل<input id="url" type="url" dir="ltr" placeholder="https://"></label>
-<button id="open">افتح رابط الفصل</button>
-</section>
-<section class="card" id="reader" hidden><h2>الصفحات المترجمة</h2><div id="pages"></div></section>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f9;color:#202437;font:16px/1.7 "Segoe UI",Tahoma,sans-serif}
+header{background:#1e2233;color:white;padding:20px 6%;font-size:23px;font-weight:700}
+main{max-width:960px;margin:28px auto;padding:0 16px}.card{background:white;border:1px solid #dfe2ed;border-radius:18px;padding:24px;margin-bottom:18px;box-shadow:0 5px 18px #2024370a}
+h1,h2{margin:0 0 10px}p{color:#555b72}label{display:block}input,select,button{font:inherit;border-radius:9px;padding:10px 14px}
+input,select{border:1px solid #c9cddd;background:white;color:#202437}input{width:100%;margin:5px 0 13px}button{background:#6754be;color:white;border:0;cursor:pointer}button:disabled{opacity:.6}
+#pages img{display:block;width:100%;height:auto;margin:10px auto}#msg{white-space:pre-wrap;overflow-wrap:anywhere}#reader[hidden]{display:none}
+</style></head>
+<body><header>Manga Studio | مترجم المانجا</header><main>
+<section class="card"><h1>ترجمة فصل جديد</h1><p>ألصق رابط صفحة الفصل الإنجليزية. ستظهر الصفحات المترجمة في المكتبة.</p>
+<form id="form"><label>رابط الفصل<input id="url" type="url" dir="ltr" placeholder="https://"></label>
+<label>اسم الفصل<input id="title" placeholder="الفصل 1"></label>
+<button id="go">ترجم الفصل</button>
+<details><summary>استيراد الصور من الجهاز</summary><label>صور الفصل<input id="files" type="file" accept="image/*" multiple></label></details>
+</form><p id="msg" role="status"></p><p style="font-size:13px">تحتاج بعض المواقع إلى رفع الصور بسبب قيود المتصفح. تُرسل النصوص المكتشفة إلى MyMemory للترجمة.</p></section>
+<section class="card"><h2>مكتبة الفصول</h2><select id="lib"><option value="">لا توجد فصول</option></select></section>
+<section class="card" id="reader" hidden><h2 id="heading"></h2><div id="pages"></div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 const $=s=>document.querySelector(s), msg=$('#msg');
-$('#open').onclick=()=>{try{const u=new URL($('#url').value);if(!['http:','https:'].includes(u.protocol))throw Error();window.open(u.href,'_blank','noopener')}catch{msg.textContent='أدخل رابطاً صحيحاً.'}};
+let chapters=[];
+const db= new Promise((resolve,reject)=>{
+ const r=indexedDB.open('manga-studio',1);
+ r.onupgradeneeded=()=>r.result.createObjectStore('chapters',{keyPath:'id'});
+ r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+});
+async function save(ch){const d=await db;return new Promise((resolve,reject)=>{const t=d.transaction('chapters','readwrite');t.objectStore('chapters').put(ch);t.oncomplete=resolve;t.onerror=()=>reject(t.error)})}
+async function library(id){
+ const d=await db;chapters=await new Promise((resolve,reject)=>{const r=d.transaction('chapters').objectStore('chapters').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+ const sel=$('#lib');sel.replaceChildren();
+ if(!chapters.length){sel.add(new Option('لا توجد فصول',''));$('#reader').hidden=true;return}
+ chapters.sort((a,b)=>b.id-a.id);for(const c of chapters)sel.add(new Option(c.title,String(c.id)));
+ if(id)sel.value=String(id);show();
+}
+let objectUrls=[];
+function show(){
+ for(const u of objectUrls)URL.revokeObjectURL(u);objectUrls=[];
+ const c=chapters.find(c=>String(c.id)===$('#lib').value);if(!c)return;
+ $('#reader').hidden=false;$('#heading').textContent=c.title;const pages=$('#pages');pages.replaceChildren();
+ for(const b of c.pages){const im=new Image();const u=URL.createObjectURL(b);objectUrls.push(u);im.src=u;im.loading='lazy';pages.append(im)}
+}
+$('#lib').onchange=show;
+async function fromLink(url){
+ const u=new URL(url);if(!['http:','https:'].includes(u.protocol))throw Error('الرابط غير صالح.');
+ const res=await fetch(u.href);if(!res.ok)throw Error('تعذر فتح صفحة الفصل.');
+ const doc=new DOMParser().parseFromString(await res.text(),'text/html'), urls=[];
+ for(const im of doc.querySelectorAll('img')){
+  const src=im.getAttribute('data-src')||im.getAttribute('data-original')||im.getAttribute('src');
+  if(!src)continue;
+  try{const p=new URL(src,res.url||u.href);if(['http:','https:'].includes(p.protocol)&&!urls.includes(p.href))urls.push(p.href)}catch{}
+ }
+ if(!urls.length)throw Error('لم تظهر صور في الصفحة. جرّب رفع الصور.');
+ const files=[];
+ for(const link of urls.slice(0,60)){const r=await fetch(link);if(!r.ok)continue;const blob=await r.blob();if(blob.type.startsWith('image/'))files.push(blob)}
+ if(!files.length)throw Error('لم يمكن تحميل صور الفصل. جرّب رفع الصور.');
+ return files;
+}
 async function translate(text){
  const u=new URL('https://api.mymemory.translated.net/get');u.searchParams.set('q',text);u.searchParams.set('langpair','en|ar');
  const res=await fetch(u);const data=await res.json();
@@ -46,69 +65,52 @@ async function translate(text){
  return data.responseData.translatedText;
 }
 function clean(ctx,words){
- const w=ctx.canvas.width,h=ctx.canvas.height,im=ctx.getImageData(0,0,w,h),d=im.data;
- const mask=new Uint8Array(w*h);
- for(const word of words){
-  const b=word.bbox;
-  for(let y=Math.max(0,b.y0-2);y<Math.min(h,b.y1+2);y++)
-   for(let x=Math.max(0,b.x0-2);x<Math.min(w,b.x1+2);x++){
-    const i=(y*w+x)*4;
-    if((d[i]+d[i+1]+d[i+2])/3<185)mask[y*w+x]=1;
-   }
- }
- // Fill marked lettering from nearby unmarked pixels.
- for(let pass=0;pass<12;pass++){
-  const next=mask.slice(), values=d.slice();
-  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
-   const p=y*w+x;if(!mask[p])continue;
-   const neighbors=[p-1,p+1,p-w,p+w].filter(n=>!mask[n]);
-   if(!neighbors.length)continue;
-   for(let c=0;c<3;c++)d[p*4+c]=neighbors.reduce((a,n)=>a+values[n*4+c],0)/neighbors.length;
-   next[p]=0;
+ const w=ctx.canvas.width,h=ctx.canvas.height,im=ctx.getImageData(0,0,w,h),d=im.data,mask=new Uint8Array(w*h);
+ for(const word of words){const b=word.bbox;
+  for(let y=Math.max(0,b.y0-2);y<Math.min(h,b.y1+2);y++)for(let x=Math.max(0,b.x0-2);x<Math.min(w,b.x1+2);x++){
+   const i=(y*w+x)*4;if((d[i]+d[i+1]+d[i+2])/3<185)mask[y*w+x]=1;
   }
-  mask.set(next);
  }
- ctx.putImageData(im,0,0);
+ for(let pass=0;pass<12;pass++){
+  const next=mask.slice(),values=d.slice();
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const p=y*w+x;if(!mask[p])continue;
+   const ns=[p-1,p+1,p-w,p+w].filter(n=>!mask[n]);if(!ns.length)continue;
+   for(let c=0;c<3;c++)d[p*4+c]=ns.reduce((a,n)=>a+values[n*4+c],0)/ns.length;next[p]=0;
+  }mask.set(next);
+ }ctx.putImageData(im,0,0);
 }
 function drawText(ctx,text,b){
- const width=b.x1-b.x0,height=b.y1-b.y0;
- ctx.save();ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#171717';
- let lines=[],size=Math.min(32,Math.max(10,height));
- for(;size>=8;size--){
-  ctx.font='600 '+size+'px Tahoma, Arial, sans-serif';lines=[];let line='';
-  for(const word of text.split(/\s+/)){const trial=(line+' '+word).trim();if(line&&ctx.measureText(trial).width>width){lines.push(line);line=word}else line=trial}
-  if(line)lines.push(line);if(lines.length*size*1.2<=height)break;
+ const w=b.x1-b.x0,h=b.y1-b.y0;ctx.save();ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#171717';
+ let lines=[],size=Math.min(32,Math.max(10,h));
+ for(;size>=8;size--){ctx.font='600 '+size+'px Tahoma,Arial,sans-serif';lines=[];let line='';
+  for(const word of text.split(/\s+/)){const trial=(line+' '+word).trim();if(line&&ctx.measureText(trial).width>w){lines.push(line);line=word}else line=trial}
+  if(line)lines.push(line);if(lines.length*size*1.2<=h)break;
  }
  const start=(b.y0+b.y1)/2-(lines.length-1)*size*1.2/2;
- lines.forEach((line,i)=>ctx.fillText(line,(b.x0+b.x1)/2,start+i*size*1.2,width));ctx.restore();
+ lines.forEach((line,i)=>ctx.fillText(line,(b.x0+b.x1)/2,start+i*size*1.2,w));ctx.restore();
 }
-$('#go').onclick=async()=>{
- const files=[...$('#files').files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
- if(!files.length){msg.textContent='اختر صوراً أولاً.';return}
- if(!window.Tesseract){msg.textContent='تعذر تحميل قارئ النصوص. تحقق من الإنترنت.';return}
- $('#go').disabled=true;$('#pages').replaceChildren();$('#reader').hidden=true;let worker;
+$('#form').onsubmit=async e=>{
+ e.preventDefault();const url=$('#url').value.trim(),title=$('#title').value.trim()||'فصل مترجم';
+ let files=[...$('#files').files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+ if(!url&&!files.length){msg.textContent='أدخل رابطاً أو اختر صوراً.';return}
+ $('#go').disabled=true;let worker;
  try{
-  msg.textContent='جارٍ تجهيز قارئ النصوص…';
-  worker=await Tesseract.createWorker('eng');
+  if(url){msg.textContent='جارٍ جلب صور الفصل…';try{files=await fromLink(url)}catch{throw Error('تعذر استيراد الرابط بسبب قيود الموقع أو المتصفح. يمكنك رفع الصور من الجهاز.')}}
+  if(!window.Tesseract)throw Error('تعذر تحميل قارئ النصوص.');
+  msg.textContent='جارٍ تجهيز قارئ النصوص…';worker=await Tesseract.createWorker('eng');const pages=[];
   for(let i=0;i<files.length;i++){
-   msg.textContent='جارٍ قراءة وترجمة الصفحة '+(i+1)+' من '+files.length;
-   const bitmap=await createImageBitmap(files[i]),canvas=document.createElement('canvas');
-   canvas.width=bitmap.width;canvas.height=bitmap.height;
-   if(canvas.width*canvas.height>16000000)throw Error('الصورة كبيرة جداً. قسّمها إلى صفحات أصغر.');
-   const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);bitmap.close();
-   const {data}=await worker.recognize(canvas);
-   const lines=data.lines||[],regions=[];
-   for(const line of lines){
-    if(!line.text.trim()||line.confidence<35)continue;
-    const ar=await translate(line.text.trim());regions.push({ar,b:line.bbox,words:line.words||[]});
-   }
-   clean(ctx,regions.flatMap(r=>r.words));
-   regions.forEach(r=>drawText(ctx,r.ar,r.b));$('#pages').append(canvas);
+   msg.textContent='ترجمة الصفحة '+(i+1)+' من '+files.length;
+   const bmp=await createImageBitmap(files[i]),canvas=document.createElement('canvas');canvas.width=bmp.width;canvas.height=bmp.height;
+   if(canvas.width*canvas.height>16000000)throw Error('الصورة كبيرة جداً.');
+   const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0);bmp.close();
+   const {data}=await worker.recognize(canvas),regions=[];
+   for(const line of data.lines||[]){if(!line.text.trim()||line.confidence<35)continue;regions.push({ar:await translate(line.text.trim()),b:line.bbox,words:line.words||[]})}
+   clean(ctx,regions.flatMap(r=>r.words));regions.forEach(r=>drawText(ctx,r.ar,r.b));
+   pages.push(await new Promise(resolve=>canvas.toBlob(resolve,'image/png')));
   }
-  $('#reader').hidden=false;msg.textContent='اكتملت الترجمة.';
- }catch(e){msg.textContent=e.message||'تعذرت المعالجة.';if($('#pages').children.length)$('#reader').hidden=false}
+  const id=Date.now();await save({id,title,pages});await library(id);msg.textContent='اكتملت الترجمة.';
+ }catch(err){msg.textContent=err.message||'تعذرت المعالجة.'}
  finally{if(worker)await worker.terminate();$('#go').disabled=false}
 };
-</script>
-</body>
-</html>
+library().catch(()=>{});
+</script></body></html>
