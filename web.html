@@ -58,11 +58,11 @@ button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <div class="intro"><h1>مكتبتي</h1><p class="muted">نظّم أعمالك المترجمة واقرأ فصولها من أي جهاز.</p></div>
 <details class="panel" id="add" open>
 <summary>إضافة فصل مترجم</summary>
-<form id="form">
+<form id="form" method="post" action="/translate">
 <div class="fields">
-<label>اسم المانجا<input id="manga" list="works" required placeholder="اسم العمل"><datalist id="works"></datalist></label>
-<label>اسم الفصل<input id="title" required placeholder="الفصل 1"></label>
-<label class="full">رابط الفصل<input id="url" type="url" dir="ltr" required placeholder="https://"></label>
+<label>اسم المانجا<input id="manga" name="manga" list="works" required placeholder="اسم العمل"><datalist id="works"></datalist></label>
+<label>اسم الفصل<input id="title" name="title" required placeholder="الفصل 1"></label>
+<label class="full">رابط الفصل<input id="url" name="url" type="url" dir="ltr" required placeholder="https://"></label>
 </div>
 <button id="go">ترجم الفصل</button>
 <p id="msg" role="status" aria-live="polite"></p>
@@ -88,6 +88,7 @@ button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <p id="readerStatus" class="pagewait" role="status"></p><div id="pages"></div>
 </section>
 </main>
+<script type="application/json" id="initialLibrary">__LIBRARY_DATA__</script>
 <script>
 const $=s=>document.querySelector(s);
 let works=[], selected=null, routeVersion=0;
@@ -151,8 +152,11 @@ async function readChapter(id){
   view('reader');$('#readerTitle').textContent='فتح الفصل';$('#pages').replaceChildren();
   $('#readerStatus').textContent='جارٍ تحميل الفصل…';window.scrollTo(0,0);
   try{
-    const c=await getJSON('/api/chapter/'+id);if(version!==routeVersion)return;
-    selected=works.find(w=>w.id===c.manga_id)||selected;
+    const work=works.find(w=>w.chapters.some(ch=>ch.id===id));
+    const c=work && work.chapters.find(ch=>ch.id===id);
+    if(!c)throw Error('الفصل غير موجود');
+    if(version!==routeVersion)return;
+    selected=work;
     $('#readerTitle').textContent=c.title;$('#readerStatus').textContent='';
     const pages=$('#pages');pages.replaceChildren();
     for(let i=0;i<c.count;i++){
@@ -187,26 +191,16 @@ $('#restoreForm').onsubmit=async e=>{
     msg.textContent=j.message;await load();$('#restoreForm').reset();
   }catch(e){msg.textContent='تعذرت الاستعادة. حاول مجددًا.'}
 };
-$('#form').onsubmit=async e=>{
-  e.preventDefault();$('#go').disabled=true;$('#msg').textContent='جارٍ بدء الترجمة';
-  try{
-    const q=new URLSearchParams({url:$('#url').value,title:$('#title').value,manga:$('#manga').value});
-    const r=await fetch('/api/import?'+q,{method:'POST'}), a=await r.json();
-    if(!r.ok)throw Error(a.error||'تعذر بدء الترجمة');
-    for(;;){
-      await new Promise(resolve=>setTimeout(resolve,1500));
-      const j=await getJSON('/api/job/'+a.id);$('#msg').textContent=j.message||j.status;
-      if(j.status==='complete'){await load();goWork(j.manga);break}
-      if(j.status!=='processing')break;
-    }
-  }catch(e){$('#msg').textContent=e instanceof TypeError
-    ?'تعذر الاتصال بالخادم. تحقق من المكتبة قبل إعادة إرسال الفصل حتى لا تكرره.'
-    :e.message}
-  finally{$('#go').disabled=false}
-};
+$('#form').addEventListener('submit',()=>{
+  $('#msg').textContent='جارٍ فتح صفحة متابعة الترجمة…';
+});
 window.addEventListener('hashchange',route);
 async function start(){
-  try{await load();route()}
+  try{
+    works=JSON.parse($('#initialLibrary').textContent);
+    if(!Array.isArray(works))throw Error();
+    render();if(works.length)$('#add').open=false;route();
+  }
   catch(e){const empty=$('#empty');empty.hidden=false;empty.textContent='تعذر الاتصال بالمكتبة. ';
     const retry=document.createElement('button');retry.textContent='إعادة المحاولة';retry.onclick=start;empty.append(retry)}
 }

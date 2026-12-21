@@ -10,7 +10,7 @@ from pathlib import Path
 
 import requests
 from PIL import Image, UnidentifiedImageError
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify, send_file, Response, redirect, url_for, render_template_string
 import engine
 
 app = Flask(__name__)
@@ -65,20 +65,26 @@ def process_page(item):
 
 @app.get("/")
 def home():
-    return send_file(Path(__file__).with_name("web.html"))
+    html = Path(__file__).with_name("web.html").read_text(encoding="utf-8-sig")
+    initial = json.dumps(library_data(), ensure_ascii=True).replace("<", "\\u003c")
+    return Response(html.replace("__LIBRARY_DATA__", initial), mimetype="text/html")
 
-@app.get("/api/library")
-def library():
+def library_data():
     with connect() as db:
         works = db.execute("SELECT id, title FROM manga ORDER BY title_key").fetchall()
         result = []
         for work in works:
             chapters = db.execute("""
-                SELECT id, title FROM chapters WHERE manga_id=? ORDER BY created DESC, rowid DESC
+                SELECT c.id, c.title, (SELECT count(*) FROM pages p WHERE p.chapter_id=c.id) AS count
+                FROM chapters c WHERE manga_id=? ORDER BY created DESC, c.rowid DESC
             """, (work["id"],)).fetchall()
             result.append({"id":work["id"], "title":work["title"],
                            "chapters":[dict(c) for c in chapters]})
-    return jsonify(result)
+    return result
+
+@app.get("/api/library")
+def library():
+    return jsonify(library_data())
 
 @app.get("/api/backup/<ident>")
 def backup_chapter(ident):
@@ -140,8 +146,14 @@ def import_chapter():
     url = request.args.get("url", "").strip()
     title = request.args.get("title", "").strip()
     work = request.args.get("manga", "").strip()
+    try:
+        return jsonify(id=queue_import(url, title, work))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+def queue_import(url, title, work):
     if not url or not title or not work:
-        return jsonify(error="أدخل رابط الفصل واسم المانجا واسم الفصل"), 400
+        raise ValueError("أدخل رابط الفصل واسم المانجا واسم الفصل")
     ident = uuid.uuid4().hex
     job = {"status":"processing", "message":"جارٍ جلب الفصل"}
     with lock:
@@ -182,7 +194,42 @@ def import_chapter():
                 job.update(status="failed", message="تعذر الاستيراد أو الترجمة: " + str(exc))
 
     threading.Thread(target=run, daemon=True).start()
-    return jsonify(id=ident)
+    return ident
+
+@app.post("/translate")
+def translate_form():
+    try:
+        ident = queue_import(request.form.get("url", "").strip(),
+                             request.form.get("title", "").strip(),
+                             request.form.get("manga", "").strip())
+    except ValueError as exc:
+        return render_job(str(exc), False), 400
+    return redirect(url_for("job_page", ident=ident), code=303)
+
+def render_job(message, processing):
+    return render_template_string("""<!doctype html>
+    <html lang="ar" dir="rtl"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    {% if processing %}<meta http-equiv="refresh" content="4">{% endif %}
+    <title>Manga Studio | الترجمة</title>
+    <style>body{background:#101117;color:#f2f2f7;font:18px/1.7 system-ui;margin:0;padding:24px}
+    main{max-width:680px;margin:12vh auto;background:#1a1c25;border:1px solid #30333f;border-radius:18px;padding:24px}
+    a{color:#b4a7ff}</style></head><body><main>
+    <h1>{{ 'جارٍ ترجمة الفصل' if processing else 'حالة الترجمة' }}</h1>
+    <p>{{ message }}</p>
+    {% if processing %}<p>ستتحدث الصفحة تلقائيًا. أبقِها مفتوحة.</p>{% endif %}
+    <a href="{{ url_for('home') }}">العودة إلى المكتبة</a>
+    </main></body></html>""", message=message, processing=processing)
+
+@app.get("/status/<ident>")
+def job_page(ident):
+    with lock:
+        job = dict(jobs.get(ident, {}))
+    if job.get("status") == "complete":
+        return redirect(url_for("home") + "#work/" + job["manga"])
+    if not job:
+        return render_job("انتهت جلسة المعالجة. تحقق من المكتبة قبل إعادة المحاولة.", False)
+    return render_job(job.get("message", "جارٍ المعالجة"), job.get("status") == "processing")
 
 @app.get("/api/job/<ident>")
 def progress(ident):
