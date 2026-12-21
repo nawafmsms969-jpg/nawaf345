@@ -1,0 +1,16 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manga Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f9;color:#202437;font:16px/1.7 "Segoe UI",Tahoma,sans-serif}header{background:#1e2233;color:white;padding:20px 6%;font-size:23px;font-weight:700}main{max-width:960px;margin:28px auto;padding:0 16px}.card{background:white;border:1px solid #dfe2ed;border-radius:18px;padding:24px;margin-bottom:18px;box-shadow:0 5px 18px #2024370a}h1,h2{margin:0 0 10px}p{color:#50576f}input,select,button{font:inherit;border-radius:9px;padding:10px 14px}input,select{border:1px solid #c9cddd;background:white;color:#202437}input{width:100%;margin:5px 0 13px}button{background:#6754be;color:white;border:0;cursor:pointer}button:disabled{opacity:.6}#pages img{display:block;width:100%;height:auto;margin:10px auto}#msg{white-space:pre-wrap}label{display:block}#reader[hidden]{display:none}
+</style></head><body><header>Manga Studio | مترجم المانجا</header><main>
+<section class="card"><h1>ترجمة فصل جديد</h1><p>ألصق رابط صفحة الفصل الإنجليزية. ستظهر الصفحات المترجمة في المكتبة.</p>
+<form id="form"><label>رابط الفصل<input id="url" type="url" dir="ltr" required placeholder="https://"></label><label>اسم الفصل<input id="title" placeholder="الفصل 1"></label><button id="go">ترجم الفصل</button></form><p id="msg" role="status"></p></section>
+<section class="card"><h2>مكتبة الفصول</h2><select id="lib"><option>لا توجد فصول</option></select></section>
+<section class="card" id="reader" hidden><h2 id="heading"></h2><div id="pages"></div></section></main>
+<script>
+let chapters=[];const $=s=>document.querySelector(s);
+async function library(id){chapters=await(await fetch('/api/library')).json();let sel=$('#lib');sel.replaceChildren();if(!chapters.length){sel.add(new Option('لا توجد فصول',''));$('#reader').hidden=true;return}for(let c of chapters)sel.add(new Option(c.title,c.id));if(id)sel.value=id;show()}
+function show(){let c=chapters.find(c=>c.id===$('#lib').value);if(!c)return;$('#reader').hidden=false;$('#heading').textContent=c.title;$('#pages').replaceChildren();for(let n of c.pages){let im=new Image();im.loading='lazy';im.src='/page/'+c.id+'/'+n;$('#pages').append(im)}}
+$('#lib').onchange=show;
+$('#form').onsubmit=async e=>{e.preventDefault();$('#go').disabled=true;try{let q=new URLSearchParams({url:$('#url').value,title:$('#title').value});let a=await(await fetch('/api/import?'+q,{method:'POST'})).json();for(;;){await new Promise(r=>setTimeout(r,1500));let j=await(await fetch('/api/job/'+a.id)).json();$('#msg').textContent=j.message||j.status;if(j.status==='complete'){await library(j.chapter);break}if(j.status==='failed'||j.status==='unknown')break}}catch(e){$('#msg').textContent='تعذر الاتصال بالتطبيق: '+e.message}finally{$('#go').disabled=false}};
+library();
+</script></body></html>
