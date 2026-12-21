@@ -2,6 +2,7 @@ import io
 import uuid
 import threading
 import requests
+from PIL import Image, UnidentifiedImageError
 from flask import Flask, request, jsonify, send_file
 from pathlib import Path
 import engine
@@ -51,17 +52,30 @@ def import_chapter():
             if not urls:
                 raise ValueError("لم تظهر صور قابلة للاستيراد. قد لا يسمح الموقع بالاستيراد المباشر.")
             pages, images = [], {}
+            skipped = 0
             with processing:
                 for i, link in enumerate(urls):
                     job["message"] = f"ترجمة الصفحة {i+1} من {len(urls)}"
-                    raw, _ = engine.fetch(link, referer)
+                    try:
+                        raw, _ = engine.fetch(link, referer)
+                        with Image.open(io.BytesIO(raw)) as candidate:
+                            if candidate.width < 200 or candidate.height < 200:
+                                skipped += 1
+                                continue
+                            candidate.verify()
+                    except (requests.RequestException, UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+                        skipped += 1
+                        continue
                     result, _ = engine.translate_page(raw)
-                    name = f"{i+1:04d}.png"
+                    name = f"{len(pages)+1:04d}.png"
                     pages.append(name)
                     images[name] = result
+            if not pages:
+                raise ValueError("لم يتمكن الموقع من توفير صور صفحات صالحة. قد يكون الرابط يعرض صفحة ويب بدلاً من الصور أو يمنع تنزيلها.")
             with lock:
                 chapters[ident] = {"id":ident,"title":title,"pages":pages,"images":images}
-                job.update(status="complete", chapter=ident, message="اكتملت الترجمة")
+                message = "اكتملت الترجمة" + (f". تم تجاوز {skipped} ملفات غير صالحة أو صغيرة." if skipped else "")
+                job.update(status="complete", chapter=ident, message=message)
         except Exception as exc:
             with lock:
                 job.update(status="failed", message="تعذر الاستيراد أو الترجمة: " + str(exc))
